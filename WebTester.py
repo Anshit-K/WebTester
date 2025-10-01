@@ -36,20 +36,35 @@ class WebTester:
         """Test if server supports HTTP/2 using ALPN"""
         context = ssl.SSLContext(protocol=ssl.PROTOCOL_TLS)
         context.set_alpn_protocols(['h2', 'http/1.1'])
-        context.set_ciphers('ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM:DHE+CHACHA20')
-        context.options |= ssl.OP_NO_COMPRESSION
+        context.verify_mode = ssl.CERT_NONE  # Accept any certificate
+        context.options |= ssl.OP_NO_COMPRESSION | ssl.OP_NO_SSLv2 | ssl.OP_NO_SSLv3
 
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(self.timeout)
+        sock = None
+        ssl_sock = None
         
         try:
-            sock.connect((hostname, 443))
-            ssl_sock = context.wrap_socket(sock, server_hostname=hostname)
+            sock = socket.create_connection((hostname, 443), timeout=self.timeout)
+            ssl_sock = context.wrap_socket(sock, server_hostname=hostname, do_handshake_on_connect=True)
+            
+            # Check the negotiated protocol
             protocol = ssl_sock.selected_alpn_protocol()
-            ssl_sock.close()
             return protocol == 'h2'
-        except:
+            
+        except (socket.error, ssl.SSLError) as e:
             return False
+            
+        finally:
+            # Ensure both sockets are properly closed
+            if ssl_sock:
+                try:
+                    ssl_sock.close()
+                except:
+                    pass
+            if sock:
+                try:
+                    sock.close()
+                except:
+                    pass
 
     def extract_cookies(self, headers):
         """Extract cookies from headers"""
